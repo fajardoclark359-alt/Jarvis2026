@@ -115,6 +115,14 @@ export interface LiveEnergyMetrics {
   duration_s: number;
 }
 
+export interface Attachment {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  uploaded: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -127,6 +135,7 @@ export interface ChatMessage {
   usage?: TokenUsage;
   telemetry?: MessageTelemetry;
   audio?: { url: string };
+  attachments?: Attachment[];
 }
 
 export interface Conversation {

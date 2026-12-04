@@ -21,7 +21,7 @@ router = APIRouter(prefix="/v1/connectors/upload", tags=["upload"])
 # Helpers
 # ---------------------------------------------------------------------------
 
-_ALLOWED_EXTENSIONS = {".txt", ".md", ".csv", ".pdf", ".docx"}
+_ALLOWED_EXTENSIONS = {".txt", ".md", ".csv", ".pdf", ".docx", ".doc"}
 
 
 def _chunk_text(text: str, max_chars: int = 1000) -> List[str]:
@@ -99,6 +99,34 @@ def _extract_text_from_docx(data: bytes) -> str:
                 "Install with: pip install python-docx"
             ),
         )
+
+
+def _extract_text_from_doc(data: bytes) -> str:
+    """Extract text from a legacy .doc file.
+
+    Tries the ``antiword`` command-line tool first, then falls back to a
+    best-effort text decode (legacy .doc is a binary OLE format, so results
+    may be partial).
+    """
+    import shutil
+    import subprocess
+
+    antiword = shutil.which("antiword")
+    if antiword:
+        try:
+            result = subprocess.run(
+                [antiword, "-"],
+                input=data,
+                capture_output=True,
+                timeout=30,
+            )
+            if result.returncode == 0:
+                return result.stdout.decode("utf-8", errors="replace")
+        except Exception:
+            pass
+
+    # Fallback: best-effort text decode
+    return data.decode("utf-8", errors="replace")
 
 
 def _get_store() -> KnowledgeStore:
@@ -186,6 +214,8 @@ async def ingest_files(
             text = _extract_text_from_pdf(data)
         elif ext == ".docx":
             text = _extract_text_from_docx(data)
+        elif ext == ".doc":
+            text = _extract_text_from_doc(data)
         else:
             continue
 
@@ -216,3 +246,43 @@ async def ingest_files(
         )
 
     return IngestResponse(chunks_added=total_chunks)
+
+
+class SearchRequest(BaseModel):
+    query: str
+    top_k: int = 5
+    doc_type: Optional[str] = None
+    title: Optional[str] = None
+
+
+class SearchResult(BaseModel):
+    content: str
+    title: str
+    source: str
+    doc_type: str
+    score: float
+
+
+@router.post("/search", response_model=list[SearchResult])
+async def search_knowledge(body: SearchRequest) -> list[SearchResult]:
+    """Search uploaded document content in the knowledge store."""
+    store = _get_store()
+    results = store.retrieve(
+        body.query,
+        top_k=body.top_k,
+        source="upload",
+        doc_type=body.doc_type,
+    )
+    out: list[SearchResult] = []
+    for r in results:
+        meta = r.metadata or {}
+        out.append(
+            SearchResult(
+                content=r.content,
+                title=meta.get("title", ""),
+                source=meta.get("source", "upload"),
+                doc_type=meta.get("doc_type", ""),
+                score=getattr(r, "score", 0.0) or 0.0,
+            )
+        )
+    return out

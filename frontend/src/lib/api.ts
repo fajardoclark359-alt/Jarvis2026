@@ -1090,6 +1090,67 @@ export async function submitSavings(data: SavingsSubmission): Promise<boolean> {
 }
 
 // ---------------------------------------------------------------------------
+// File Upload (attachments → knowledge store)
+// ---------------------------------------------------------------------------
+
+export interface UploadedFile {
+  name: string;
+  size: number;
+  type: string;
+}
+
+/** Upload one or more files to the knowledge store so they become searchable
+ *  via the knowledge_search tool (PDF, DOCX, TXT, MD, CSV). Returns the
+ *  number of chunks indexed per file. */
+export interface KnowledgeChunk {
+  content: string;
+  title: string;
+  source: string;
+  doc_type: string;
+  score: number;
+}
+
+export async function uploadFiles(files: File[]): Promise<{ chunks_added: number; source: string }> {
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append('files', file);
+  }
+  const res = await apiFetch('/v1/connectors/upload/ingest/files', {
+    method: 'POST',
+    // Do NOT set Content-Type — the browser sets it with the boundary for FormData
+    body: formData,
+  });
+  if (!res.ok) {
+    let detail = `Upload failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (typeof body.detail === 'string') detail = body.detail;
+    } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+/** Search uploaded document content in the knowledge store.
+ *  Returns matching chunks from previously uploaded files (PDF, DOCX, TXT, MD, CSV). */
+export async function searchKnowledge(query: string, topK: number = 5): Promise<KnowledgeChunk[]> {
+  const res = await apiFetch('/v1/connectors/upload/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, top_k: topK }),
+  });
+  if (!res.ok) {
+    let detail = `Knowledge search failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (typeof body.detail === 'string') detail = body.detail;
+    } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+// ---------------------------------------------------------------------------
 // Memory
 // ---------------------------------------------------------------------------
 

@@ -1,9 +1,9 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Paperclip, Search } from 'lucide-react';
+import { Send, Square, Paperclip, Search, X, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
-import { fetchSavings } from '../../lib/api';
+import { fetchSavings, uploadFiles, searchKnowledge, type KnowledgeChunk } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
 import {
@@ -14,6 +14,7 @@ import {
 import { MicButton } from './MicButton';
 import { useSpeech } from '../../hooks/useSpeech';
 import type {
+  Attachment,
   ChatMessage,
   MessageTelemetry,
   ResearchSearchTrace,
@@ -82,6 +83,8 @@ function useResearchCorpusSync(enabled: boolean): {
 
 export function InputArea() {
   const [input, setInput] = useState('');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -156,6 +159,69 @@ export function InputArea() {
     }
   }, [speechState, startRecording, stopRecording]);
 
+  // --- File attachment handlers ---
+
+  const handleFileInputChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    const maxSize = 10 * 1024 * 1024; // 10 MB per file
+    const allowedTypes = [
+      'text/plain', 'text/markdown', 'text/csv',
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/msword',
+    ];
+
+    const valid: File[] = [];
+    for (const f of files) {
+      if (f.size > maxSize) {
+        toast.error(`File too large: ${f.name} (max 10 MB)`);
+        continue;
+      }
+      if (!allowedTypes.includes(f.type) && !f.name.match(/\.(txt|md|csv|pdf|docx|doc)$/i)) {
+        toast.error(`Unsupported file type: ${f.name}`);
+        continue;
+      }
+      valid.push(f);
+    }
+
+    if (valid.length === 0) return;
+
+    // Upload to knowledge store so they become searchable
+    try {
+      setStreamState({ phase: 'Uploading files...' });
+      await uploadFiles(valid);
+      setAttachments((prev) => [
+        ...prev,
+        ...valid.map((f) => ({
+          id: generateId(),
+          name: f.name,
+          type: f.type,
+          size: f.size,
+          uploaded: true,
+        })),
+      ]);
+      toast.success(`Attached ${valid.length} file(s)`);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to attach files');
+    } finally {
+      setStreamState({ phase: '' });
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }, [generateId]);
+
+  const removeAttachment = useCallback((id: string) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  }, []);
+
+  const iconForFile = (name: string) => {
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.pdf')) return <FileText size={14} style={{ color: '#ef4444' }} />;
+    if (lower.match(/\.(docx|doc)$/)) return <FileText size={14} style={{ color: '#3b82f6' }} />;
+    return <FileText size={14} />;
+  };
+
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -187,11 +253,40 @@ export function InputArea() {
       convId = createConversation(selectedModel);
     }
 
+    // Build attachment reference text and fetch document content from knowledge store
+    const attachmentRefs = attachments
+      .map((a) => `[Attached file: ${a.name}]`)
+      .join('\n');
+
+    let documentContext = '';
+    if (attachments.length > 0) {
+      try {
+        // Search knowledge store for content from the attached files
+        const chunks = await searchKnowledge(content, attachments.length * 3);
+        if (chunks.length > 0) {
+          documentContext = '\n\n--- Attached Document Content ---\n' +
+            chunks
+              .map((c) => `[${c.title || 'Document'}] ${c.content}`)
+              .join('\n\n---\n') +
+            '\n--- End Attached Document Content ---\n';
+        }
+      } catch {
+        // If knowledge search fails, continue with just attachment references
+      }
+    }
+
+    // Present document content first (cleanly, without "Attached file" label
+    // that makes the AI think it needs a tool to read .docx), then the user's question
+    const fullContent = documentContext
+      ? `${documentContext}\n\nUser question: ${content}`
+      : content;
+
     const userMsg: ChatMessage = {
       id: generateId(),
       role: 'user',
-      content,
+      content: fullContent,
       timestamp: Date.now(),
+      attachments: attachments.length > 0 ? attachments : undefined,
     };
     addMessage(convId, userMsg);
 
@@ -515,6 +610,9 @@ export function InputArea() {
         timerRef.current = null;
       }
       resetStream();
+      // Clear attachments after send attempt
+      setAttachments([]);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       useAppStore.getState().addLogEntry({
         timestamp: Date.now(), level: 'info', category: 'chat',
         message: `Response: ${accumulatedContent.length} chars`,
@@ -544,6 +642,9 @@ export function InputArea() {
     deepResearch,
     temperature,
     maxTokens,
+    attachments,
+    setAttachments,
+    searchKnowledge,
   ]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -617,6 +718,53 @@ export function InputArea() {
           </button>
         ) : (
           <div className="flex items-center gap-1">
+            <label
+              htmlFor="file-attachment"
+              title="Attach files (PDF, Word, TXT, MD, CSV)"
+              className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer"
+              style={{
+                background: streamState.isStreaming || modelLoading ? 'var(--color-bg-tertiary)' : 'var(--color-bg-secondary)',
+                color: streamState.isStreaming || modelLoading ? 'var(--color-text-tertiary)' : 'var(--color-text)',
+                opacity: streamState.isStreaming || modelLoading ? 0.5 : 1,
+              }}
+            >
+              <input
+                id="file-attachment"
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".txt,.md,.csv,.pdf,.docx,.doc"
+                onChange={handleFileInputChange}
+                className="hidden"
+              />
+              <Paperclip size={16} />
+            </label>
+            {attachments.length > 0 && (
+              <div className="flex items-center gap-1 max-w-xs overflow-hidden">
+                {attachments.map((a) => (
+                  <span
+                    key={a.id}
+                    className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs border"
+                    style={{
+                      background: 'var(--color-bg-secondary)',
+                      borderColor: 'var(--color-input-border)',
+                      color: 'var(--color-text-secondary)',
+                    }}
+                    title={a.name}
+                  >
+                    {iconForFile(a.name)}
+                    <span className="truncate max-w-[120px]">{a.name}</span>
+                    <button
+                      onClick={() => removeAttachment(a.id)}
+                      className="p-1 rounded hover:bg-red-500/10 text-red-500 hover:text-red-700 transition-colors"
+                      title="Remove"
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <MicButton
               state={speechState}
               onClick={handleMicClick}

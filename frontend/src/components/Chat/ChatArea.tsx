@@ -6,7 +6,7 @@ import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
 import { shouldAutoplayFinishedReply, useTtsStore } from '../../lib/tts';
 import { stripThinkTags } from '../../lib/message-text';
-import { Sparkles, PanelRightOpen, PanelRightClose, Database, MessageSquare, X } from 'lucide-react';
+import { Sparkles, PanelRightOpen, PanelRightClose, Database, MessageSquare, X, Mic, Volume2, Activity } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
 
 function getGreeting(): string {
@@ -34,6 +34,9 @@ export function ChatArea() {
   // autoSpokenId fences the message so re-renders cannot repeat it.
   const voiceOutputEnabled = useAppStore((s) => s.settings.voiceOutputEnabled);
   const voiceAutoplay = useAppStore((s) => s.settings.voiceAutoplay);
+  const ttsState = useTtsStore((s) => s.state);
+  const ttsSpeakingId = useTtsStore((s) => s.speakingId);
+  const isJarvisSpeaking = ttsState === 'speaking' || ttsState === 'loading';
   // Probe the backend as soon as voice output is switched on. Without this the
   // first reply could never autoplay: `available` is only set by ensureHealth,
   // which until now ran solely from the per-message read-aloud button -- and
@@ -175,6 +178,33 @@ export function ChatArea() {
           </button>
         </div>
       )}
+      {/* Jarvis Speaking Sensor */}
+      {isJarvisSpeaking && (
+        <div
+          className="mx-4 mb-3 flex items-center gap-2 px-4 py-2.5 rounded-lg shrink-0"
+          style={{
+            background: 'var(--color-accent-subtle)',
+            border: '1px solid var(--color-accent)',
+            boxShadow: '0 0 12px rgba(99, 102, 241, 0.4)',
+            animation: 'pulse 2s infinite',
+          }}
+        >
+          <Activity
+            size={16}
+            style={{ color: 'var(--color-accent)', animation: 'spin 1s linear infinite' }}
+          />
+          <span
+            style={{
+              color: 'var(--color-accent)',
+              fontWeight: 600,
+              fontSize: '0.875rem',
+            }}
+          >
+            Jarvis is speaking…
+          </span>
+        </div>
+      )}
+
       <div
         ref={listRef}
         onScroll={handleScroll}
