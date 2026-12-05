@@ -4,13 +4,13 @@
 
 | Service | URL | Status |
 |---------|-----|--------|
-| **🖥️ Dashboard UI** | `https://modern-chicken-33.loca.lt` | Live |
+| **🖥️ Dashboard UI** | `https://itchy-dragonfly-23.loca.lt` | Live |
 | **🔌 API Server** | `https://jarvis2026-api.loca.lt` | Live |
 
 ## How to Access from Anywhere
 
 1. Open your browser on any device
-2. Go to: **https://modern-chicken-33.loca.lt**
+2. Go to: **https://itchy-dragonfly-23.loca.lt**
 3. **Click on the page first** (to unlock browser audio/microphone)
 4. Start chatting with Jarvis!
 
