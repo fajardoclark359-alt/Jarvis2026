@@ -130,7 +130,10 @@ function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
-    return { ...defaults, ...JSON.parse(raw) };
+    const parsed = { ...defaults, ...JSON.parse(raw) };
+    // Always enable speech-to-text when a backend is available
+    parsed.speechEnabled = true;
+    return parsed;
   } catch {
     return defaults;
   }

@@ -4,22 +4,23 @@
 
 | Service | URL | Status |
 |---------|-----|--------|
-| **🖥️ Dashboard UI** | `https://major-parts-lead.loca.lt` | Live |
+| **🖥️ Dashboard UI** | `https://modern-chicken-33.loca.lt` | Live |
 | **🔌 API Server** | `https://jarvis2026-api.loca.lt` | Live |
 
 ## How to Access from Anywhere
 
 1. Open your browser on any device
-2. Go to: **https://major-parts-lead.loca.lt**
-3. **Click on the page first** (to unlock browser audio)
+2. Go to: **https://modern-chicken-33.loca.lt**
+3. **Click on the page first** (to unlock browser audio/microphone)
 4. Start chatting with Jarvis!
 
 ## Features
 
-- 🎤 **Voice I/O** — Jarvis speaks (female voice) and listens via microphone
+- 🎤 **Voice I/O** — Jarvis speaks (female voice af_heart) and listens via microphone
 - 📎 **File attachments** — Word (.docx/.doc), PDF, TXT, MD, CSV
 - 🧠 **Smart AI** — NVIDIA Nemotron via NIM Cloud
 - 💬 **Multi-language** — Tagalog, English, and more
+- 🔊 **Speaking sensor** — Blinking indicator while Jarvis speaks
 
 ## Running Locally
 
@@ -30,7 +31,7 @@ cd /home/hunterx/OpenJarvis
 source .venv/bin/activate
 
 jarvis serve --host 127.0.0.1 --port 8000 &
-jarvis gui --no-browser --frontend-port 5180 &
+jarvis gui --no-browser --frontend-port 5182 &
 ```
 
 ## Repository
